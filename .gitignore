@@ -17,4 +17,5 @@ venv/
 
 # Claves y entorno
 .env
+.blend
 kaggle.json
