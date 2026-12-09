@@ -1,8 +1,14 @@
-# models/
+## Modelo de inferencia
 
-Aquí van los **pesos de tu modelo final**: los mismos que generaron tu submission de Kaggle y que carga tu producto.
+Por optimización de espacio, el archivo de pesos no se incluye en el repositorio. Descárgalo desde el siguiente enlace:
 
-- Guarda solo los pesos, sin el estado del optimizador. Por ejemplo, en PyTorch: `torch.save(model.state_dict(), "models/modelo.pt")`.
-- Si aun así pasan de **100 MB** (el límite de GitHub), súbelos a Google Drive o Hugging Face, con acceso para cualquiera con el link, y pon el link en el README principal y aquí.
+**Enlace de descarga:** [Link del Drive](https://drive.google.com/file/d/1JJVYeG3B9hLYSzcaUPTiG4gB5A2yXWQJ/view?usp=sharing)
 
-Link a los pesos (solo si no están en esta carpeta): [pegar link]
+Después de descargarlo, coloca el archivo directamente en esta carpeta (`models/`):
+
+~~~text
+models/
+└── modelo_final.pt
+~~~
+
+El nombre debe conservarse exactamente como `modelo_final.pt`. La aplicación [web-app](https://github.com/franklizenaz/atmosphere-downscaling) utiliza este archivo junto con `notebooks/PUCPandas_modelo.ipynb` para ejecutar la inferencia.
