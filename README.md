@@ -1,139 +1,173 @@
-# Hackathon IA PUCP 2026 · Repositorio base
+# PUCPandas · Modelo de downscaling GFS → WRF
 
-**DSC PUCP × Grupo de Inteligencia Artificial PUCP (IA-PUCP)**
+**Hackathon IA PUCP 2026 · DSC PUCP × IA-PUCP**
 
-Convierte el pronóstico global del clima (GFS, ~27 km) en mapas de alta resolución (3 km) de humedad, temperatura y viento para la Cordillera Blanca, y llévalo a un producto que le sirva a alguien real.
+Convierte el pronóstico global GFS (~27 km, grilla 17 × 13) en mapas de 3 km (grilla 70 × 35) de humedad, temperatura y viento para la Cordillera Blanca.
 
-> **Lleva tu modelo más allá de la métrica.**
+> **Este README explica el modelo y el notebook que lo construye paso a paso.** El producto (la app, su flujo y sus próximos pasos) está en `PRODUCT_REPORT.md`.
 
-Este repositorio es la **plantilla de tu equipo**: tiene la estructura, el starter del modelo y un ejemplo de producto que ya corre. Las reglas completas están en las **bases** y el detalle de cómo participar, en la **Guía del participante**. Si hay una contradicción, prevalecen las bases.
-
-## 0. Crea el repositorio de tu equipo
-
-1. Arriba a la derecha, haz clic en **Use this template → Create a new repository**.
-2. Créalo en la cuenta de un integrante, **público**, con el nombre que quieran.
-3. Agrega a los demás integrantes como colaboradores (*Settings → Collaborators*).
-4. Clónalo y trabaja ahí. La URL de ese repositorio es tu entregable B.
+| | |
+|---|---|
+| Notebook | `PUCPandas_paso_a_paso.ipynb` (Colab o Kaggle) |
+| Modelo final | 0.6 × modelo del equipo + 0.4 × PucpPandaPrime + δ |
+| Redes | 36: 15 del equipo + 21 de Prime, más 3 ridge por píxel |
+| Pesos | `modelo_final.pt`, unos 267 MB con todos los pesos y el relieve. Supera los 100 MB de GitHub, así que va por link: **[completar]** |
+| Leaderboard público | 0.50661 |
+| Data | solo la oficial de la competencia |
 
 ## Estructura
 
 ```text
-├── README.md               ← esta guía (reemplázala por la de tu producto al final)
-├── REPORTE_PRODUCTO.md     ← reporte que completa tu equipo
-├── requirements.txt
-├── data/                   ← aquí bajas la data de Kaggle (no se sube a GitHub)
-├── train/
-│   └── starter_notebook.ipynb   ← de la data oficial al submission.csv (score ≈ 0.40)
-├── models/                 ← pesos de tu modelo final
-└── app/                    ← tu producto
-    ├── gfs_forecast.py     ← descarga el pronóstico GFS en el formato de tu modelo
-    └── ejemplo_producto.py ← ejemplo de punta a punta: GFS → modelo → alerta de heladas
+├── README.md                       ← esta guía (el modelo)
+├── PRODUCT_REPORT.md               ← el producto
+├── PUCPandas_paso_a_paso.ipynb     ← el modelo construido paso a paso, hasta el submission.csv
+└── modelo_final.pt                 ← pesos del modelo final (link arriba)
 ```
 
-## 1. Baja la data (desde Kaggle)
+El notebook escribe al inicio tres archivos de código con `%%writefile`, así que corre solo, sin el resto del repositorio:
 
-La data **no está en este repositorio** (pesa más de lo que GitHub acepta). Bájala desde la pestaña *Data* de la competencia o con la API de Kaggle, desde la raíz del repositorio:
+| Archivo | Qué contiene |
+|---|---|
+| `modelo_final.py` | Las 36 redes, los ridge, la mezcla, δ y la clase `ModeloFinal` |
+| `entrenar_equipo.py` | Entrenamiento del modelo del equipo (15 redes y el ridge de las 00 UTC) |
+| `PucpPandaPrime.py` | Entrenamiento de PucpPandaPrime (21 U-Net y 2 ridge por píxel) |
 
-```bash
-pip install kaggle
-kaggle competitions download -c hackathon-ia-pucp-2026
-unzip hackathon-ia-pucp-2026.zip -d data/
-```
+## 1. La data
+
+El notebook la busca sola en la carpeta `PUCPandas` de tu Drive, en `data/`, o en el input de Kaggle. Acepta los `.npz` o el `.zip` de la competencia tal cual.
 
 | Archivo | Contenido |
 |---|---|
-| `train.npz` | `X` (2935, 17, 13, 4) GFS · `Y` (2935, 70, 35, 4) WRF · `times` — 18 feb a 30 jun 2024 |
-| `test.npz` | `X` (792, 17, 13, 4) · `times` — 2 jul a 4 ago 2024 (sin `Y`: eso es lo que predices) |
+| `train.npz` | `X` (2935, 17, 13, 4) GFS · `Y` (2935, 70, 35, 4) WRF · `times`, del 18 feb al 30 jun 2024 |
+| `test.npz` | `X` (792, 17, 13, 4) · `times`, del 2 jul al 4 ago 2024 |
 | `static.npz` | `dem` (70, 35) en metros y las coordenadas de ambas grillas |
-| `sample_submission.csv` | Formato de envío, lleno con la climatología (score 0) |
+| `sample_submission.csv` | Orden de las filas del envío |
 
 **Convenciones**
 
 - Variables, en este orden: `RH` (%), `T` (K), `U` (m/s), `V` (m/s).
-- GFS 17×13: **fila 0 = norte**. WRF y DEM 70×35: **fila 0 = sur**. Columna 0 = oeste en ambas.
-- `times` en formato `YYYYMMDDHH` y en **UTC** (hora de Perú = UTC − 5).
-- Valida con un corte temporal (por ejemplo, las últimas 2 semanas de junio). **Nunca** con un split aleatorio.
+- GFS: **fila 0 = norte**. WRF y DEM: **fila 0 = sur**. En ambos, la columna 0 es el oeste.
+- `times` va en formato `YYYYMMDDHH` y en **UTC** (hora de Perú = UTC − 5).
+- **Validación:** 16–30 de junio de 2024, un corte temporal y nunca aleatorio. Se mide solo en las horas 00, 03, …, 21 UTC, igual que Kaggle.
 
-## 2. Entrena tu modelo (`train/`)
+**Métrica oficial**
 
-```bash
-python -m venv .venv && source .venv/bin/activate   # en Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-jupyter notebook train/starter_notebook.ipynb
-```
+$$\text{puntaje} = 1 - \frac{1}{4}\sum_{v \in \{RH,\,T,\,U,\,V\}} \frac{\text{RMSE}_v}{S_v}, \qquad S = [25.360,\ 2.0652,\ 2.6776,\ 2.0876]$$
 
-El starter carga la data de `data/`, valida con la métrica oficial, entrena una CNN chica con el relieve, genera `submission.csv` y guarda los pesos en `models/modelo.pt`. También corre en Kaggle (pestaña *Code* de la competencia, con *GPU T4*) o en Google Colab.
+Con 0 el modelo iguala a la climatología; con 1 sería perfecto.
 
-Úsalo como punto de partida: tu versión final debe quedar en `train/` como un **notebook reproducible** que, corrido de principio a fin solo con la data oficial, entrene tu modelo y genere el `submission.csv` de tu submission final.
+## 2. Cómo correr el notebook
 
-## 3. Construye tu producto (`app/`)
+**En Google Colab**
 
-Tu producto usa **el mismo modelo** con el que compites en Kaggle, alimentado con el pronóstico GFS de Open-Meteo. Alrededor puedes agregar lo que quieras: LLMs, traducción, alertas, otras fuentes de datos.
+1. En tu Drive, crea la carpeta **`PUCPandas`** y sube la data de la competencia y `modelo_final.pt`.
+2. Elige **Entorno de ejecución → Cambiar tipo → GPU (T4)**. Sin GPU también corre, pero el paso 7 entrena 2 épocas en lugar de 12.
+3. Usa **Entorno de ejecución → Ejecutar todo** y acepta el permiso de Drive.
 
-```python
-from gfs_forecast import get_gfs_forecast, make_windows
+**En Kaggle:** *Add Input* → la competencia y un dataset con `modelo_final.pt`; luego *GPU T4* → *Run All*.
 
-X, times = get_gfs_forecast(forecast_hours=48, cache_path="gfs_cache.npz")
-# X: (horas, 17, 13, 4) = RH (%), T (K), U, V (m/s) · times en UTC
-Xw, tw = make_windows(X, times)   # (horas, 3, 17, 13, 4) = [t-2, t-1, t]
-# normaliza igual que en tu entrenamiento y pásalo a tu modelo
+**Modos** (primera celda):
 
-# Fechas pasadas (opcional, solo para el producto):
-Xp, tp = get_gfs_forecast(start_date="2026-07-01", end_date="2026-07-07")
-```
+| `MODO` | Qué hace | Tiempo |
+|---|---|---|
+| `'cargar'` (por defecto) | Usa `modelo_final.pt` y reproduce la submission final al milésimo | ~5 min con GPU, ~10 min sin GPU |
+| `'entrenar'` | Entrena las 36 redes desde cero con semillas fijas (0, 1, 2), ajusta la mezcla y δ, y predice el test | ~2 h con GPU T4 |
 
-Prueba el ejemplo de punta a punta (necesita `data/static.npz`):
+En GPU el entrenamiento no es determinista bit a bit, así que con `'entrenar'` el puntaje puede moverse en el cuarto decimal.
 
-```bash
-python app/ejemplo_producto.py
-```
+## 3. El notebook, paso a paso
 
-Genera `app/salidas/alerta_heladas.png`. Luego reemplaza la función `predecir()` por tu modelo, cargando los pesos de `models/`, y construye tu producto sobre esa base (o reemplázalo por completo).
+Los pasos 1 a 7 construyen cada idea en una versión **didáctica y liviana**, y miden su puntaje en la validación. Para esos pasos solo se entrena con el train hasta el 15 de junio. El paso 8 es el modelo real.
 
-**Usa caché.** Cada descarga de la grilla completa cuenta como ~221 llamadas al plan gratis de Open-Meteo (5,000 por hora). Guarda el resultado y refréscalo cada 1 a 6 horas; no descargues en cada consulta del usuario.
+| Paso | Idea | Qué se hace | Qué mide |
+|---|---|---|---|
+| 0 | Configuración | Elige `MODO`, escribe el código del modelo, carga la data y elige GPU o CPU | — |
+| 1 | Ver los datos | Muestra el GFS de 27 km, el WRF de 3 km y el relieve de la misma hora | — |
+| 2 | Línea base | Interpola el GFS a la grilla de 3 km (bilineal) | Puntaje sin modelo |
+| 3 | + sesgo | Suma el error medio de cada píxel para cada hora del día | Puntaje de la base |
+| 4 | Relieve | Calcula los 12 mapas del relieve y los grafica | — |
+| 5 | Hallazgo | Muestra el salto de temperatura entre las 23 y las 00 UTC, y el puntaje por hora | El WRF se reinicia a las 00 UTC |
+| 6 | Especialista 00 UTC | Ajusta un ridge por píxel con los 4 × 4 puntos GFS más cercanos (64 entradas), solo con las horas 00 | Puntaje a las 00 UTC: base frente a especialista |
+| 7 | U-Net chica | Entrena una U-Net que aprende el residuo sobre la base; a las 00 UTC la combina 0.7 × especialista + 0.3 × red | Puntaje de base + red, y con el especialista |
+| — | Resumen | Tabla con el puntaje de validación de cada paso | — |
+| 8 | Modelo final | Carga `modelo_final.pt` o entrena todo, según `MODO` | — |
+| 9 | Submission | Predice el test y escribe `submission.csv` (646 800 filas); en Colab lo descarga | — |
+| 10 | Resultado | Compara el GFS y nuestra temperatura a las 18 UTC del 10 de julio | — |
 
-**Regla de datos:** `gfs_forecast.py` es solo para el producto. Para entrenar y para la submission de Kaggle solo se puede usar la data oficial de la competencia.
+### Paso 3 · La base
 
-## 4. Lo que debe tener tu repositorio al entregar
+$$\hat Y_{\text{base}} = \mathrm{GFS}_{\uparrow 3\,\mathrm{km}} + b(\text{píxel},\, h), \qquad b(\text{píxel},h) = \overline{\,Y - \mathrm{GFS}_{\uparrow 3\,\mathrm{km}}\,}\big|_{\text{hora } h}$$
 
-- [ ] `README.md` reescrito para tu producto: qué hace y para quién, cómo instalarlo y ejecutarlo en pocos pasos, el link al video pitch y los integrantes del equipo.
-- [ ] **Un notebook reproducible de entrenamiento** en `train/` que, corrido de principio a fin solo con la data oficial, entrene tu modelo y genere el `submission.csv` de tu submission final. Fija las semillas, usa rutas relativas y déjalo con las salidas guardadas. Debe poder correr en Kaggle o Colab. Con nombre `submission_notebook.ipynb`
-- [ ] **Los pesos del modelo** en `models/`. Guarda solo los pesos, no el estado del optimizador. Si aun así pasan de 100 MB (el límite de GitHub), súbelos a Google Drive o Hugging Face, con acceso para cualquiera con el link, y pon el link en el README.
-- [ ] El código del producto en `app/`, que carga **esos mismos pesos**.
-- [ ] `requirements.txt` con las versiones de las librerías que usaste.
-- [ ] Ninguna clave de API en el código: usa variables de entorno.
-- [ ] `REPORTE_PRODUCTO.md` completo (ver abajo).
+### Paso 4 · Los 12 mapas del relieve
 
-### El reporte del producto
+Todos salen del `dem` oficial y se normalizan: se les resta la media y se dividen entre la desviación estándar.
 
-Completa `REPORTE_PRODUCTO.md` respondiendo sus 6 preguntas, de forma breve:
+| # | Mapa | Cálculo |
+|---|---|---|
+| 1 | Altura | `dem` |
+| 2–3 | Pendiente al este y al norte | gradiente del `dem` |
+| 4–5 | Latitud y longitud | grilla oficial |
+| 6–9 | Valle o cresta (k = 5, 7, 15, 31) | altura menos el promedio de una ventana k × k (≈ 15, 21, 45 y 93 km) |
+| 10–11 | Orientación (seno y coseno) | dirección de la pendiente |
+| 12 | Curvatura | suma de las segundas derivadas |
 
-1. ¿Qué modelo o arquitectura usaron?
-2. ¿Para quién es y qué problema le resuelve?
-3. ¿Cuál es la propuesta de valor del producto?
-4. ¿Por qué tu producto es diferente a algo usual?
-5. ¿Cómo usa el producto la salida de tu modelo?
-6. Limitaciones y próximos pasos.
+$$r_k(i,j) = z(i,j) - \frac{1}{k^2}\sum_{(a,b)\,\in\, V_k(i,j)} z(a,b)$$
 
-El jurado lo lee durante la preselección: es la forma más rápida de que entienda tu solución antes de ver el video.
+Si es positivo, el punto es una cresta. Si es negativo, es un fondo de valle.
 
-## Fechas clave (hora de Lima)
+### Paso 7 · La red aprende solo la corrección
 
-| Hito | Fecha |
+$$\hat Y = \underbrace{\mathrm{GFS}_{\uparrow 3\,\mathrm{km}} + b(\text{píxel},h)}_{\text{base}} + g_\theta(\text{base},\ \text{relieve},\ h)$$
+
+La U-Net baja la resolución dos veces para ver el valle completo y vuelve a subirla, uniendo ambas escalas. Recibe 19 canales: la base (4), el relieve (12) y la hora (seno, coseno y hora UTC).
+
+## 4. El modelo final (paso 8)
+
+Son las mismas ideas a escala completa.
+
+$$\hat Y = 0.6\,\hat Y_{\text{equipo}} + 0.4\,\hat Y_{\text{Prime}} + \delta$$
+
+| Parte | Qué es |
 |---|---|
-| Cierre de inscripciones | lun 7 dic, 23:59 |
-| **Cierre de Kaggle y entregables** | **mar 8 dic, 23:59** |
-| Anuncio de finalistas | jue 10 dic |
-| Final presencial | sáb 12 dic, 2:00–5:00 p. m., auditorio de FACI (PUCP) |
+| **Modelo del equipo** | 5 recetas (CNN, 3 U-Net y un Transformer) × 3 semillas = **15 redes**, promediadas. Cada una corrige la base del paso 3 y recibe el GFS de las horas vecinas (t−3 … t+3), el GFS del día completo cada 3 h, el relieve y las horas desde el reinicio. Se usa el promedio exponencial (EMA) de sus pesos. |
+| **Especialista 00 UTC** | A las 00 UTC, la salida del equipo es 0.7 × ridge por píxel (paso 6) + 0.3 × redes. |
+| **PucpPandaPrime** | 7 variantes de U-Net × 3 semillas = **21 redes**, más 2 ridge por píxel (uno general y otro de las 00 UTC). Se mezclan con pesos por hora y variable ajustados en la validación, y cada hora se alisa con sus vecinas. |
+| **δ** | Error medio de la mezcla Prime en la validación, por hora y píxel. Se suma con peso 0.3 el 1 de julio de 2024, que baja a 0 en 35 días. |
+
+Para reproducir la submission exacta, cada miembro de Prime se redondea a float16 antes de mezclar (`fp16=True`).
+
+**Por qué funciona**
+
+1. **Conoce la montaña:** los 12 mapas del relieve le dicen dónde hay valles, crestas y laderas al sol.
+2. **Usa el reloj del WRF:** el error es mínimo justo después del reinicio de las 00 UTC y crece con las horas. Por eso hay un especialista a esa hora, y las redes saben cuánto tiempo pasó desde el reinicio.
+3. **Aprende solo lo que falta:** cada red predice el residuo sobre la base, no el mapa completo.
+4. **Promedia muchas opiniones:** 36 redes que se equivocan distinto y cuyos errores se compensan al combinarlas.
+5. **Valida honesto:** cada idea se aceptó solo si mejoraba en la validación del 16 al 30 de junio.
+
+## 5. Salidas
+
+| Archivo | Cuándo | Contenido |
+|---|---|---|
+| `submission.csv` | siempre | `id, RH, T, U, V`, con 646 800 filas (264 horas × 2 450 píxeles), en el formato de Kaggle |
+| `pesos_entrenados/modelo_final.pt` | `MODO = 'entrenar'` | Los pesos nuevos, en el mismo formato que `modelo_final.pt` |
+
+El paso 9 imprime las medias y desviaciones del `submission.csv` junto a las de la submission enviada. Si coinciden, es la misma.
+
+## 6. Limitaciones del modelo
+
+- **Aprende a imitar al WRF**, no a la realidad: hereda sus errores.
+- **No mejora la lluvia ni las tormentas convectivas:** predice RH, T, U y V a partir del GFS.
+- **V (viento sur → norte) es la variable más difícil**, sobre todo por la tarde, lejos del reinicio.
+- **El train cubre de febrero a junio de 2024.** En otras estaciones (julio a diciembre) el modelo no vio ejemplos.
+- **La validación usa solo 15 días.** La corrección δ asume que el sesgo reciente se parece al del inicio del test.
+
+## Integrantes
+
+- Jhosadac Helfer Molina Loja
+- Enrique Jefferson Rosales Silupu
+- Frankli Zeña Zeña
+- Aurelio Andre Lam Kau
 
 ## Referencia
 
 Carhuancho, C., Villanueva, E., Yarlequé, C., Principe, R. E., & Castromonte, M. (2025). *Generating high-resolution climate data in the Andes using artificial intelligence: A lightweight alternative to the WRF model.* Artificial Intelligence in Geosciences, 6, 100143. https://doi.org/10.1016/j.aiig.2025.100143
-
-La data de esta competencia fue reprocesada para el reto: no compares tus resultados con las métricas del paper.
-
-## Contacto
-
-DSC PUCP · dsc.pucp@gmail.com · Daniel Malca, organizador · daniel.malca@pucp.edu.pe
-
-Dudas sobre la data o las reglas: en el grupo de participantes.
