@@ -1,5 +1,7 @@
 # PUCPandas · Modelo de downscaling GFS → WRF
 
+![thumnail](img/render-test-thumnail.png)
+
 **Hackathon IA PUCP 2026 · DSC PUCP × IA-PUCP**
 
 Convierte el pronóstico global GFS (~27 km, grilla 17 × 13) en mapas de 3 km (grilla 70 × 35) de humedad, temperatura y viento para la Cordillera Blanca.
